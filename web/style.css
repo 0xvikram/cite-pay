@@ -192,12 +192,13 @@ h2 { font-size: clamp(32px, 3.9vw, 50px); line-height: 1.07; max-width: 17ch; }
 .rwrap .rfoot { padding-top: 18px; }
 
 .srcs { display: grid; gap: 10px; margin-top: 18px; }
+.result > div { min-width: 0; }
 .src { position: relative; border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px 12px 20px; background: color-mix(in srgb, var(--white) 60%, transparent); font-size: 13.5px; transition: border-color .15s, background .15s; }
 .src::before { content: ""; position: absolute; left: 8px; top: 12px; bottom: 12px; width: 4px; border-radius: 2px; background: var(--c, var(--ink-3)); }
 .src.hl { border-color: var(--blue); background: var(--white); box-shadow: 0 3px 0 var(--blue); }
 .src header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
 .src header b { font-weight: 600; font-size: 15px; }
-.src p { margin: 6px 0 0; color: var(--ink-2); white-space: pre-line; max-height: 4.6em; overflow: hidden; }
+.src p { margin: 6px 0 0; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere; max-height: 4.6em; overflow: hidden; }
 .src.hl p { max-height: none; }
 .src mark { background: var(--blue); color: var(--white); border-radius: 2px; padding: 0 2px; }
 .src.unused { opacity: .6; }
