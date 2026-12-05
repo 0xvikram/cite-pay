@@ -12,6 +12,7 @@
 import { Hono, type Context } from "hono";
 import { paymentMiddleware } from "@x402/hono";
 import { HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
+import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { extractTransactionFromPayload, inspectHederaTransaction, type ExactHederaPayloadV2 } from "@x402/hedera";
@@ -146,13 +147,30 @@ export const createApp = () => {
   });
 
   if (hedera) {
-    const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register("hedera:*", new ExactHederaScheme());
+    const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register("hedera:*", new ExactHederaScheme()).registerExtension(bazaarResourceServerExtension);
     app.use(
       "/api/ask",
       paymentMiddleware(
         {
           "POST /api/ask": {
-            description: "A cited answer that pays its sources — settled in HBAR on Hedera",
+            description: "citepay.eth: a cited answer to any question; the fee is split by credit and paid to the sources it used, in one Hedera transfer",
+            serviceName: "citepay.eth",
+            tags: ["answers", "citations", "research", "news", "attribution", "ens"],
+            mimeType: "application/json",
+            extensions: declareDiscoveryExtension({
+              bodyType: "json",
+              input: { question: "What is HBAR trading at and why?" },
+              inputSchema: { properties: { question: { type: "string", minLength: 3, maxLength: 300 } }, required: ["question"] },
+              output: {
+                example: {
+                  id: "fab2fd7c612a",
+                  answer: [{ text: "Bitcoin is trading at $43,384.23 per BTC.", cites: ["oracle7.sources.citepay.eth"] }],
+                  shares: { "oracle7.sources.citepay.eth": 1 },
+                  payouts: [{ label: "Oracle7", account: "0.0.11716440", tinybars: "30000000" }],
+                  payoutTx: "0.0.11333369@1796501505.459808873",
+                },
+              },
+            }),
             accepts: { scheme: "exact", network: NETWORK, payTo: hedera.accountId, price: { amount: PRICE.toString(), asset: "0.0.0" }, maxTimeoutSeconds: 180 },
           },
         },
