@@ -23,6 +23,7 @@ import { makeClient, readHederaEnv } from "../hedera/client.ts";
 import { logToTopic, sendPayout } from "../hedera/payout.ts";
 import { getReceipt, listReceipts, saveReceipt } from "../store.ts";
 import { registeredAdapters } from "../sources/registry.ts";
+import { buyerClient, paidAsk } from "../buyer.ts";
 
 const PRICE = BigInt(process.env.ASK_PRICE_TINYBARS ?? "50000000"); // 0.5 HBAR
 const HOUSE_CUT = Number(process.env.HOUSE_CUT ?? 0.4);
@@ -86,6 +87,37 @@ export const createApp = () => {
     return r ? c.json(r) : c.json({ error: "no such receipt" }, 404);
   });
   app.get("/api/books", async (c) => c.json(books(await listReceipts(500), hedera?.accountId)));
+
+  // Free preview: the same answer and the split it WOULD make, with no money moving.
+  // Lets anyone try it without a wallet. A few per visitor per hour.
+  const seen = new Map<string, number[]>();
+  app.post("/api/preview", async (c) => {
+    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    const now = Date.now();
+    const recent = (seen.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= Number(process.env.PREVIEW_PER_HOUR ?? 6)) return c.json({ error: "preview limit reached, try again in an hour" }, 429);
+    seen.set(ip, [...recent, now]);
+    const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
+    const q = typeof body?.question === "string" ? body.question.trim() : "";
+    if (q.length < 5 || q.length > 300) return c.json({ error: "question must be 5–300 characters" }, 400);
+    if (!process.env.GROQ_API_KEY) return c.json({ error: "writer not configured" }, 503);
+    // Preview never pays outside sources for reads either: open sources only.
+    const r = await answerQuestion({ question: q, feeTinybars: PRICE, houseCut: HOUSE_CUT, adapters: OPEN_ADAPTERS, writer: groqWriter(process.env.GROQ_API_KEY) });
+    return c.json({ ...r, preview: true });
+  });
+
+  // Demo pay (for the live demo only): pays with the related-party demo wallet through the
+  // real x402 flow. Needs DEMO_TOKEN; its payments are excluded from revenue in the books.
+  app.post("/api/demo-ask", async (c) => {
+    const token = process.env.DEMO_TOKEN;
+    if (!token || c.req.header("x-demo-token") !== token) return c.json({ error: "demo wallet is locked" }, 403);
+    const id = process.env.BUYER_ACCOUNT_ID, key = process.env.BUYER_PRIVATE_KEY;
+    if (!id || !key) return c.json({ error: "demo wallet not configured" }, 503);
+    const { question } = (await c.req.json()) as { question: string };
+    const origin = new URL(c.req.url).origin;
+    const { receipt } = await paidAsk(origin, question, buyerClient(id, key));
+    return c.json(receipt);
+  });
 
   // Validate before asking anyone to pay.
   app.use("/api/ask", async (c, next) => {
@@ -152,19 +184,26 @@ export const createApp = () => {
 export const books = (rs: Receipt[], self?: string, related = (process.env.RELATED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) => {
   let revenue = 0n, toSources = 0n, held = 0n, reads = 0n, inferenceUsd = 0, selfDealt = 0n;
   const payers = new Set<string>();
-  const earners = new Map<string, bigint>();
+  const earners = new Map<string, { t: bigint; paid: boolean }>();
+  const earn = (name: string, t: bigint, paid: boolean) => {
+    const e = earners.get(name) ?? { t: 0n, paid };
+    earners.set(name, { t: e.t + t, paid: e.paid || paid });
+  };
   for (const r of rs) {
     if (!r.paymentTx) continue;
-    if (r.payer && (r.payer === self || related.includes(r.payer))) { selfDealt += BigInt(r.feeTinybars); continue; }
-    revenue += BigInt(r.feeTinybars);
-    if (r.payer) payers.add(r.payer);
+    // Conservative: costs count for every answer we paid out on; revenue only from outside.
+    if (r.payer && (r.payer === self || related.includes(r.payer))) selfDealt += BigInt(r.feeTinybars);
+    else {
+      revenue += BigInt(r.feeTinybars);
+      if (r.payer) payers.add(r.payer);
+    }
     for (const p of r.payouts) {
       toSources += BigInt(p.tinybars);
-      earners.set(p.label, (earners.get(p.label) ?? 0n) + BigInt(p.tinybars));
+      earn(p.label, BigInt(p.tinybars), true);
     }
     for (const h of r.held) {
       held += BigInt(h.tinybars);
-      earners.set(h.label, (earners.get(h.label) ?? 0n) + BigInt(h.tinybars));
+      earn(h.label, BigInt(h.tinybars), false);
     }
     reads += BigInt(r.costs.readsTinybars);
     inferenceUsd += r.costs.inferenceUsd;
@@ -180,6 +219,6 @@ export const books = (rs: Receipt[], self?: string, related = (process.env.RELAT
     profitTinybars: (revenue - toSources - held - reads).toString(),
     excludedRelatedPaymentsTinybars: selfDealt.toString(),
     relatedAccounts: [self, ...related].filter(Boolean),
-    topEarners: [...earners.entries()].sort((a, b) => (b[1] > a[1] ? 1 : -1)).slice(0, 10).map(([name, t]) => ({ name, tinybars: t.toString() })),
+    topEarners: [...earners.entries()].sort((a, b) => (b[1].t > a[1].t ? 1 : -1)).slice(0, 12).map(([name, e]) => ({ name, tinybars: e.t.toString(), paid: e.paid })),
   };
 };

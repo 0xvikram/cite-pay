@@ -17,6 +17,7 @@ export interface Receipt {
   feeTinybars: string;
   sources: { id: string; label: string; kind: string; payTo?: string; operator: string; chars: number; readCost: string; readTx?: string; error?: string }[];
   answer: Attribution["sentences"];
+  sourceText: Record<string, string>; // what each source said (trimmed), so anyone can re-check the credit
   shares: Record<string, number>;
   unpaid: Record<string, string>;
   payouts: { id: string; label: string; account: string; tinybars: string; share: number }[];
@@ -99,6 +100,7 @@ export const answerQuestion = async (opts: {
       error: f.error,
     })),
     answer: attr.sentences,
+    sourceText: Object.fromEntries(fetched.map((f) => [f.source.id, f.text.slice(0, 900)])),
     shares: attr.shares,
     unpaid: attr.unpaid,
     payouts: paid.map((p) => ({ id: p.id, label: label(p.id), account: p.account, tinybars: p.tinybars.toString(), share: p.share })),

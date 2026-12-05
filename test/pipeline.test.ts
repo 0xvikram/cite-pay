@@ -50,3 +50,17 @@ test("paid sources go in the transfer, unclaimed ones are held, the books balanc
   assert.equal(r.payoutTx, "0.0.9@1.2");
   assert.equal(logs.length, 1);
 });
+
+import { books } from "../src/server/app.ts";
+test("books: related payers never count as revenue, but their costs still do", () => {
+  const base = { question: "q", askedAt: "", feeTinybars: "50000000", sources: [], answer: [], shares: {}, unpaid: {}, sourceText: {}, model: "m", ms: 0, costs: { readsTinybars: "1000000", inferenceUsd: 0.001 }, houseTinybars: "20000000" };
+  const rs = [
+    { ...base, id: "a", payer: "0.0.7", paymentTx: "t1", payouts: [{ id: "x", label: "X", account: "0.0.9", tinybars: "30000000", share: 1 }], held: [] },
+    { ...base, id: "b", payer: "0.0.8", paymentTx: "t2", payouts: [], held: [{ id: "y", label: "Y", tinybars: "30000000", share: 1 }] },
+  ];
+  const b = books(rs as never, "0.0.1", ["0.0.8"]);
+  assert.equal(b.revenueTinybars, "50000000");
+  assert.equal(b.excludedRelatedPaymentsTinybars, "50000000");
+  assert.equal(b.outsidePayers, 1);
+  assert.equal(b.profitTinybars, String(50000000 - 30000000 - 30000000 - 2000000));
+});

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cite &amp; Pay — the AI that pays its sources</title>
+  <meta name="description" content="Ask anything. The answer pays the sources it actually used, in one Hedera transfer. Today AI pays for clicks. We pay for credit." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316140f'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='%23fff0a0' font-family='Georgia'>¶</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap">
+      <a class="logo" href="#/">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><text x="16" y="23" font-size="20" text-anchor="middle" fill="#fff0a0" font-family="Georgia">¶</text></svg>
+        Cite &amp; Pay
+      </a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="#books">The books</a>
+        <a href="#sources">Sources</a>
+        <a href="#agents">For agents</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <span class="net">Hedera testnet</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <section class="hero" id="top">
+        <div class="kicker">An answer engine with a conscience</div>
+        <h1>The AI that <em>pays its sources.</em></h1>
+        <p class="lede">Ask anything. Every sentence is checked against the source it came from, and the sources that actually supplied the answer are paid in one Hedera transfer, in seconds.</p>
+
+        <form class="ask" id="ask">
+          <input id="q" name="q" autocomplete="off" maxlength="300" placeholder="Why did bitcoin drop today?" aria-label="Your question" />
+          <button class="btn ghost" type="submit" id="go-preview" data-mode="preview">Try free</button>
+          <button class="btn hidden" type="button" id="go-pay" data-mode="pay">Ask &amp; pay 0.5 ℏ</button>
+        </form>
+        <div class="hint">
+          <span>Free tries show the answer and who <i>would</i> be paid. Paid asks settle on Hedera via x402.</span>
+          <a href="#agents">Pay from your own wallet →</a>
+        </div>
+        <div class="chips-q" id="examples"></div>
+
+        <ol class="steps hidden" id="steps">
+          <li>Reading every source in parallel</li>
+          <li>Writing the answer, one cited sentence at a time</li>
+          <li>Checking every citation against its source</li>
+          <li>Splitting the fee by credit</li>
+          <li>Paying the sources in one Hedera transfer</li>
+        </ol>
+        <div class="err hidden" id="err"></div>
+
+        <div class="tally" id="tally"></div>
+      </section>
+
+      <section id="result" class="hidden" aria-live="polite"></section>
+    </div>
+
+    <section class="block" id="how">
+      <div class="wrap">
+        <div class="kicker">How it works</div>
+        <h2>Today AI pays for clicks. We pay for <em>credit</em>.</h2>
+        <p class="lede">Crawl deals pay for every page a bot reads, used or not. Cite &amp; Pay pays for what actually made it into the answer, and proves it.</p>
+        <div class="grid3">
+          <div class="card"><div class="n">01 · Read</div><h4>Ask once, read everywhere</h4><p>News publishers, price feeds and other agents that sell facts over x402. Agents that charge to be read are paid their read price up front.</p></div>
+          <div class="card"><div class="n">02 · Check</div><h4>Every sentence earns its credit</h4><p>Each sentence names its sources, then is checked against them. A number the source never said earns nothing. A fact cited to the wrong source is credited to the right one.</p></div>
+          <div class="card"><div class="n">03 · Pay</div><h4>One transfer, every source</h4><p>The fee is split by credit and paid to every source in a single atomic Hedera transfer. Sources without a wallet yet have their share held until they claim it.</p></div>
+        </div>
+        <div class="vs">
+          <div><div class="kicker">Pay per crawl</div><ul><li>Pays for every page read</li><li>Pages the AI ignored still cost</li><li>Monthly invoices, private deals</li><li>No proof of what was used</li></ul></div>
+          <div><div class="kicker">Cite &amp; Pay</div><ul><li>Pays for what the answer used</li><li>Unused sources get nothing, with a reason</li><li>Paid per answer, in seconds</li><li>Every split is public on Hedera</li></ul></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="books">
+      <div class="wrap">
+        <div class="kicker">The books · live from the ledger</div>
+        <h2>An agent that runs a real business.</h2>
+        <p class="lede">Money in from askers, money out to sources and inputs, the margin in the middle. Every answer is one line on a public Hedera topic. Payments from our own or related wallets are never counted as revenue.</p>
+        <div class="books" id="booknums"></div>
+        <p class="sub" id="bookproof"></p>
+        <table id="receipts"><thead><tr><th>Question</th><th>Asked by</th><th>Sources paid</th><th class="r">Fee</th><th class="r">To sources</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="block" id="sources">
+      <div class="wrap">
+        <div class="kicker">Sources</div>
+        <h2>Get paid when an AI uses your work.</h2>
+        <p class="lede">Every source has a name under <span class="mono">sources.citepay.eth</span> holding its price and its payout account, records that only the source itself can edit. Sources that keep being read but never used are pruned.</p>
+        <table id="earners"><thead><tr><th>Source</th><th>Kind</th><th class="r">Earned</th><th>Status</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section class="block" id="agents">
+      <div class="wrap">
+        <div class="kicker">For agents and builders</div>
+        <h2>One HTTP call. Pay with x402.</h2>
+        <p class="lede">Cite &amp; Pay is an x402 service on Hedera. Your agent asks, gets a <span class="mono">402</span> with the price, signs a Hedera transfer, and gets a cited answer with a receipt. Settled through the Blocky402 facilitator.</p>
+<pre id="snippet">curl -i -X POST $URL/api/ask -H 'content-type: application/json' \
+  -d '{"question":"What is HBAR trading at and why?"}'
+# → 402 Payment Required · payment-required: {scheme: exact, network: hedera:testnet, amount: 50000000, payTo: …}
+
+# Or with your own Hedera testnet account, from this repo:
+BUYER_ACCOUNT_ID=0.0.xxxx BUYER_PRIVATE_KEY=… npx tsx scripts/ask.ts "your question" $URL</pre>
+        <p class="sub">Sell facts over x402 on Hedera? Become a source: when an answer uses what you said, you are paid your share of credit on top of your read price.</p>
+      </div>
+    </section>
+
+    <section class="block" id="faq">
+      <div class="wrap">
+        <div class="kicker">FAQ</div>
+        <h2>Fair questions.</h2>
+        <details><summary>How do you know which source an answer used?</summary><p>The writer must name sources for every sentence. We then check each sentence against each source: its key words, and above all its numbers. A sentence is credited only when its sources back at least half of it and contain every figure it states. The full check is on every receipt.</p></details>
+        <details><summary>What happens to a source that has no wallet?</summary><p>Its share is booked on the public ledger as held for it, never quietly kept. When the publisher claims its name and sets a Hedera account, the held credit is paid out.</p></details>
+        <details><summary>Where does the money go?</summary><p>Of each 0.5 ℏ answer, 60% is split between the sources by credit and 40% stays with the agent to pay for reading paid sources, inference and running costs. Every split is one Hedera transfer you can open on HashScan.</p></details>
+        <details><summary>Is this real money?</summary><p>It runs on Hedera testnet for the ETHGlobal Agentic Markets hackathon. The flows, accounts and transactions are real; the HBAR is testnet HBAR.</p></details>
+        <details><summary>Why Hedera?</summary><p>One native transfer can pay up to ten accounts atomically for a fraction of a cent, settles in seconds, and every answer gets a public line on a Hedera Consensus Service topic. Paying four writers fairly costs less than the fairness is worth.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Cite &amp; Pay · built for ETHGlobal Agentic Markets 2026 · testnet</span>
+      <span id="foot-links"></span>
+    </div>
+  </footer>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
