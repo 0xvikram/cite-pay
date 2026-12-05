@@ -24,18 +24,18 @@ export const saveReceipt = async (r: Receipt): Promise<void> => {
     memList.unshift(r.id);
     return;
   }
-  await kv(["SET", `r:${r.id}`, json]);
-  await kv(["LPUSH", "receipts", r.id]);
-  await kv(["LTRIM", "receipts", 0, 499]);
+  await kv(["SET", `citepay:r:${r.id}`, json]);
+  await kv(["LPUSH", "citepay:receipts", r.id]);
+  await kv(["LTRIM", "citepay:receipts", 0, 499]);
 };
 
 export const getReceipt = async (id: string): Promise<Receipt | null> => {
-  const raw = URL_ ? ((await kv(["GET", `r:${id}`])) as string | null) : mem.get(id) ?? null;
+  const raw = URL_ ? ((await kv(["GET", `citepay:r:${id}`])) as string | null) : mem.get(id) ?? null;
   return raw ? (JSON.parse(raw) as Receipt) : null;
 };
 
 export const listReceipts = async (n = 50): Promise<Receipt[]> => {
-  const ids = URL_ ? ((await kv(["LRANGE", "receipts", 0, n - 1])) as string[]) : memList.slice(0, n);
+  const ids = URL_ ? ((await kv(["LRANGE", "citepay:receipts", 0, n - 1])) as string[]) : memList.slice(0, n);
   const out = await Promise.all(ids.map(getReceipt));
   return out.filter((r): r is Receipt => r !== null);
 };
