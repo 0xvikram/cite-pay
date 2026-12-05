@@ -1,0 +1,34 @@
+{
+  "root": "citepay.eth",
+  "registry": "0x1bF31A204655E778BCE68AA93c5CA0785b9Ef36F",
+  "resolver": "0x6698a180D4e0Fc026B31D45440CFEA2922C9548A",
+  "sources": {
+    "oracle7": {
+      "resolver": "0x58B3D86C7B160b0E8D248B64Aedb9faA298E15c5",
+      "controller": "0xef9a4905502030b02a27acc5bf9263fdcdbc4d86",
+      "payTo": "0.0.11716440"
+    }
+  },
+  "pruned": {
+    "deepluckdust": "2026-12-05 endpoint offline (HTTP 503 since 5 Dec)"
+  },
+  "txs": {
+    "commit": "0x33a50c4dfd4c8afa86bef41e0d0442c26d37f7c80c0b540b307679e19db99ab5",
+    "approve USDC": "0xb93e019ac5a28eff1a14000070329713d2def921faff962cb4cd51821e107bed",
+    "register citepay.eth": "0x87aa7509c11d891dec6963d2cd0ef1c05c40690c22b16b59088ad433028e987b",
+    "registry for sources.citepay.eth": "0xd58777dcaf6ce3ce8f85957b85021dc532c442eae631ea550facf155dfa683c3",
+    "register sources.citepay.eth": "0xf5c7e9655d26404f009fd6032caa888cf6aeed359941b45481eadd02eca35103",
+    "records for the agent": "0x58bcdc4a6cd6b20b6807a87b20ff0f47b9646f2fbfb785c6a0793a55d8504dd2",
+    "resolver for oracle7.sources.citepay.eth": "0xbedc249deb6ffd209be235ccfff304401cced486c35d71172c550fa845bb7a40",
+    "records for oracle7.sources.citepay.eth": "0x7c05c8db843d8e0568e6da347a49a48ba5d41add8f2a903ae7c298425cb92b22",
+    "register oracle7.sources.citepay.eth": "0x715ce0a68b7761740edf155026541bb109fc99b870afd2fbe53e8d3f05b357d0",
+    "list = oracle7": "0x1d98e7ba390780f81534533697107baccd02c02f34a94401a504238956f24e3e",
+    "resolver for deepluckdust.sources.citepay.eth": "0xad2c1d6048ffa1637985ca954cf3ba551d452be43f20371dedd4da2f97574069",
+    "records for deepluckdust.sources.citepay.eth": "0xc2386788b197d2b76244985521529b384f299b9f98cc5bd403b3a0bb860aeed8",
+    "register deepluckdust.sources.citepay.eth": "0xaffbc23751a71031073c09acc5bef6af099e18ef17b3a3e0c76054aa84c7e272",
+    "list = oracle7,deepluckdust": "0x06fe755f008fcd0363aa5c1c31dc2df5e7d327f18387413093c50e139cc65f58",
+    "clear records of deepluckdust.sources.citepay.eth": "0xeaf37a950946a6f906d02baf64c7b41eeae7f7cef3500995fae07d2a259a6d4f",
+    "unregister deepluckdust.sources.citepay.eth": "0xd9ef98327b1d8b41da42b74843535bfec467f8d56f76569667537621f87e0ccf"
+  },
+  "sourcesRegistry": "0x449D955df072c8443647cA6270850baf3CD39Bc5"
+}

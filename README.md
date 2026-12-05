@@ -70,7 +70,15 @@ Every paid source is a name under **`sources.citepay.eth`** on Sepolia, for exam
 - **Pruning.** A source read in 5 or more paid answers that never earned credit is pruned: its records are cleared first (a revoked ENSv2 name can still resolve stale records), then it is unregistered and dropped from the list (`npm run ens idle -- --yes`).
 - `citepay.eth` itself carries the agent's Hedera account, ledger topic and x402 endpoint.
 
-Contracts and transactions are in [`ens.json`](ens.json) once setup has run on Sepolia.
+| What | On Sepolia |
+|---|---|
+| `citepay.eth` registered (ETHRegistrar, paid in USDC) | [`0x87aa7509…`](https://sepolia.etherscan.io/tx/0x87aa7509c11d891dec6963d2cd0ef1c05c40690c22b16b59088ad433028e987b) |
+| Our registry for `citepay.eth` · resolver | [`0x1bF31A20…`](https://sepolia.etherscan.io/address/0x1bF31A204655E778BCE68AA93c5CA0785b9Ef36F) · [`0x6698a180…`](https://sepolia.etherscan.io/address/0x6698a180D4e0Fc026B31D45440CFEA2922C9548A) |
+| `sources.citepay.eth` registry | [`0x449D955d…`](https://sepolia.etherscan.io/address/0x449D955df072c8443647cA6270850baf3CD39Bc5) |
+| `oracle7.sources.citepay.eth`: own resolver, records + price-only grant to Oracle7's key, registered | [`0xbedc249d…`](https://sepolia.etherscan.io/tx/0xbedc249deb6ffd209be235ccfff304401cced486c35d71172c550fa845bb7a40) · [`0x7c05c8db…`](https://sepolia.etherscan.io/tx/0x7c05c8db843d8e0568e6da347a49a48ba5d41add8f2a903ae7c298425cb92b22) · [`0x715ce0a6…`](https://sepolia.etherscan.io/tx/0x715ce0a68b7761740edf155026541bb109fc99b870afd2fbe53e8d3f05b357d0) |
+| `deepluckdust.sources.citepay.eth` listed, then **pruned** (endpoint offline): records cleared, unregistered, dropped from the list | [`0xaffbc237…`](https://sepolia.etherscan.io/tx/0xaffbc23751a71031073c09acc5bef6af099e18ef17b3a3e0c76054aa84c7e272) → [`0xeaf37a95…`](https://sepolia.etherscan.io/tx/0xeaf37a950946a6f906d02baf64c7b41eeae7f7cef3500995fae07d2a259a6d4f) · [`0xd9ef9832…`](https://sepolia.etherscan.io/tx/0xd9ef98327b1d8b41da42b74843535bfec467f8d56f76569667537621f87e0ccf) |
+
+All addresses and transactions: [`ens.json`](ens.json). `npm run ens status` prints what the agent reads right now.
 
 ## For agents
 
