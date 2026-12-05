@@ -1,0 +1,185 @@
+// The Cite & Pay agent over HTTP.
+//
+//   POST /api/ask      x402-gated. Body {question}. Returns the cited answer and receipt.
+//   GET  /api/receipts recent receipts (the public books, indexed)
+//   GET  /api/receipt/:id
+//   GET  /api/books    totals: revenue in, paid to sources, held for sources, costs, profit
+//   GET  /api/info     price, account, topic, sources — machine-readable for buyer agents
+//
+// Order of money, by design: the handler answers and scores first, the x402 middleware then
+// settles the asker's payment, and only after that settles do we pay the sources. If the
+// asker's payment fails, no source is paid and nothing is booked.
+import { Hono, type Context } from "hono";
+import { paymentMiddleware } from "@x402/hono";
+import { HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
+import { ExactHederaScheme } from "@x402/hedera/exact/server";
+import { decodePaymentSignatureHeader } from "@x402/core/http";
+import { extractTransactionFromPayload, inspectHederaTransaction, type ExactHederaPayloadV2 } from "@x402/hedera";
+import type { Network } from "@x402/core/types";
+import { answerQuestion, settleSources, type Payer, type Receipt } from "../pipeline.ts";
+import { groqWriter } from "../answer.ts";
+import { OPEN_ADAPTERS } from "../sources/open.ts";
+import { makeClient, readHederaEnv } from "../hedera/client.ts";
+import { logToTopic, sendPayout } from "../hedera/payout.ts";
+import { getReceipt, listReceipts, saveReceipt } from "../store.ts";
+import { registeredAdapters } from "../sources/registry.ts";
+
+const PRICE = BigInt(process.env.ASK_PRICE_TINYBARS ?? "50000000"); // 0.5 HBAR
+const HOUSE_CUT = Number(process.env.HOUSE_CUT ?? 0.4);
+const FACILITATOR = process.env.FACILITATOR_URL ?? "https://api.testnet.blocky402.com";
+const NETWORK = (process.env.X402_NETWORK ?? "hedera:testnet") as Network;
+
+const payerOf = (header?: string | null): string | undefined => {
+  if (!header) return undefined;
+  try {
+    const p = decodePaymentSignatureHeader(header);
+    const tx = inspectHederaTransaction(extractTransactionFromPayload(p.payload as ExactHederaPayloadV2));
+    return [...tx.hbarTransfers, ...Object.values(tx.tokenTransfers).flat()].find((t) => BigInt(t.amount) < 0n)?.accountId;
+  } catch {
+    return undefined;
+  }
+};
+
+const settlementOf = (header?: string | null): { success?: boolean; transaction?: string; payer?: string } => {
+  if (!header) return {};
+  try {
+    return JSON.parse(Buffer.from(header, "base64").toString("utf8"));
+  } catch {
+    return {};
+  }
+};
+
+type Vars = { Variables: { pending?: Receipt } };
+
+export const createApp = () => {
+  const app = new Hono<Vars>();
+  const hedera = readHederaEnv();
+  const client = hedera ? makeClient(hedera) : null;
+  const payer: Payer | undefined =
+    hedera && client
+      ? {
+          pay: async (split, memo) => (await sendPayout(client, hedera.accountId, split, memo))?.transactionId ?? null,
+          log: async (entry) => (hedera.topicId ? logToTopic(client, hedera.topicId, entry) : null),
+        }
+      : undefined;
+
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: err.message || "internal error" }, 500);
+  });
+
+  app.get("/api/info", async (c) =>
+    c.json({
+      name: "Cite & Pay",
+      what: "Ask a question. The answer pays the sources it actually used, in one Hedera transfer.",
+      ask: { method: "POST", path: "/api/ask", body: { question: "string" }, priceTinybars: PRICE.toString(), network: NETWORK, payTo: hedera?.accountId ?? null },
+      houseCut: HOUSE_CUT,
+      account: hedera?.accountId ?? null,
+      topic: hedera?.topicId ?? null,
+      sources: (await registeredAdapters()).map((a) => a.name).concat(OPEN_ADAPTERS.map((a) => a.name)),
+    }),
+  );
+
+  app.get("/api/receipts", async (c) => c.json(await listReceipts(Number(c.req.query("n") ?? 50))));
+  app.get("/api/receipt/:id", async (c) => {
+    const r = await getReceipt(c.req.param("id"));
+    return r ? c.json(r) : c.json({ error: "no such receipt" }, 404);
+  });
+  app.get("/api/books", async (c) => c.json(books(await listReceipts(500), hedera?.accountId)));
+
+  // Validate before asking anyone to pay.
+  app.use("/api/ask", async (c, next) => {
+    if (c.req.method !== "POST") return next();
+    const body = (await c.req.raw.clone().json().catch(() => null)) as { question?: unknown } | null;
+    const q = typeof body?.question === "string" ? body.question.trim() : "";
+    if (q.length < 5 || q.length > 300) return c.json({ error: "question must be 5–300 characters" }, 400);
+    if (!process.env.GROQ_API_KEY) return c.json({ error: "writer not configured" }, 503);
+    await next();
+  });
+
+  // Runs around the paywall: after the asker's payment settles, pay the sources and book it.
+  app.use("/api/ask", async (c, next) => {
+    await next();
+    const pending = c.get("pending");
+    if (!pending || c.res.status !== 200) return;
+    const settled = settlementOf(c.res.headers.get("payment-response"));
+    if (!settled.success) return; // asker's payment did not settle: nobody is paid, nothing booked
+    pending.paymentTx = settled.transaction;
+    pending.payer = pending.payer ?? settled.payer;
+    const final = payer ? await settleSources(pending, payer) : pending;
+    await saveReceipt(final);
+    const headers = new Headers(c.res.headers);
+    headers.set("content-type", "application/json");
+    c.res = new Response(JSON.stringify(final), { status: 200, headers });
+  });
+
+  if (hedera) {
+    const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register("hedera:*", new ExactHederaScheme());
+    app.use(
+      "/api/ask",
+      paymentMiddleware(
+        {
+          "POST /api/ask": {
+            description: "A cited answer that pays its sources — settled in HBAR on Hedera",
+            accepts: { scheme: "exact", network: NETWORK, payTo: hedera.accountId, price: { amount: PRICE.toString(), asset: "0.0.0" }, maxTimeoutSeconds: 180 },
+          },
+        },
+        server,
+      ),
+    );
+  }
+
+  app.post("/api/ask", async (c: Context<Vars>) => {
+    const { question } = (await c.req.json()) as { question: string };
+    const receipt = await answerQuestion({
+      question,
+      feeTinybars: PRICE,
+      houseCut: HOUSE_CUT,
+      adapters: [...(await registeredAdapters()), ...OPEN_ADAPTERS],
+      writer: groqWriter(process.env.GROQ_API_KEY!),
+      asker: { account: payerOf(c.req.header("payment-signature")) },
+      // no payer here: sources are paid only after the asker's payment settles (see above)
+    });
+    c.set("pending", receipt);
+    return c.json(receipt);
+  });
+
+  return app;
+};
+
+// The books, from receipts. Revenue from the agent's own account is excluded on purpose:
+// only money from outside counts.
+export const books = (rs: Receipt[], self?: string, related = (process.env.RELATED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) => {
+  let revenue = 0n, toSources = 0n, held = 0n, reads = 0n, inferenceUsd = 0, selfDealt = 0n;
+  const payers = new Set<string>();
+  const earners = new Map<string, bigint>();
+  for (const r of rs) {
+    if (!r.paymentTx) continue;
+    if (r.payer && (r.payer === self || related.includes(r.payer))) { selfDealt += BigInt(r.feeTinybars); continue; }
+    revenue += BigInt(r.feeTinybars);
+    if (r.payer) payers.add(r.payer);
+    for (const p of r.payouts) {
+      toSources += BigInt(p.tinybars);
+      earners.set(p.label, (earners.get(p.label) ?? 0n) + BigInt(p.tinybars));
+    }
+    for (const h of r.held) {
+      held += BigInt(h.tinybars);
+      earners.set(h.label, (earners.get(h.label) ?? 0n) + BigInt(h.tinybars));
+    }
+    reads += BigInt(r.costs.readsTinybars);
+    inferenceUsd += r.costs.inferenceUsd;
+  }
+  return {
+    answers: rs.filter((r) => r.paymentTx).length,
+    outsidePayers: payers.size,
+    revenueTinybars: revenue.toString(),
+    paidToSourcesTinybars: toSources.toString(),
+    heldForSourcesTinybars: held.toString(),
+    readCostsTinybars: reads.toString(),
+    inferenceUsd: Number(inferenceUsd.toFixed(4)),
+    profitTinybars: (revenue - toSources - held - reads).toString(),
+    excludedRelatedPaymentsTinybars: selfDealt.toString(),
+    relatedAccounts: [self, ...related].filter(Boolean),
+    topEarners: [...earners.entries()].sort((a, b) => (b[1] > a[1] ? 1 : -1)).slice(0, 10).map(([name, t]) => ({ name, tinybars: t.toString() })),
+  };
+};
