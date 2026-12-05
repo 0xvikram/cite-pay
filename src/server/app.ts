@@ -25,6 +25,8 @@ import { logToTopic, sendPayout } from "../hedera/payout.ts";
 import { getReceipt, listReceipts, saveReceipt } from "../store.ts";
 import { registeredAdapters } from "../sources/registry.ts";
 import { buyerClient, paidAsk } from "../buyer.ts";
+import { registerMcp } from "./mcp.ts";
+import { ledger } from "../ledger.ts";
 
 const PRICE = BigInt(process.env.ASK_PRICE_TINYBARS ?? "50000000"); // 0.5 HBAR
 const HOUSE_CUT = Number(process.env.HOUSE_CUT ?? 0.4);
@@ -87,23 +89,39 @@ export const createApp = () => {
     const r = await getReceipt(c.req.param("id"));
     return r ? c.json(r) : c.json({ error: "no such receipt" }, 404);
   });
+  // The books rebuilt from public data only (HCS + mirror node), every transfer checked.
+  app.get("/api/ledger", async (c) => {
+    if (!hedera?.topicId || !hedera.accountId) return c.json({ error: "ledger not configured" }, 503);
+    const related = (process.env.RELATED_ACCOUNTS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    return c.json(await ledger(hedera.topicId, hedera.accountId, related));
+  });
   app.get("/api/books", async (c) => c.json(books(await listReceipts(500), hedera?.accountId)));
 
   // Free preview: the same answer and the split it WOULD make, with no money moving.
   // Lets anyone try it without a wallet. A few per visitor per hour.
   const seen = new Map<string, number[]>();
-  app.post("/api/preview", async (c) => {
-    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const allow = (ip: string) => {
     const now = Date.now();
     const recent = (seen.get(ip) ?? []).filter((t) => now - t < 3_600_000);
-    if (recent.length >= Number(process.env.PREVIEW_PER_HOUR ?? 6)) return c.json({ error: "preview limit reached, try again in an hour" }, 429);
+    if (recent.length >= Number(process.env.PREVIEW_PER_HOUR ?? 6)) return false;
     seen.set(ip, [...recent, now]);
+    return true;
+  };
+  const preview = (q: string) => answerQuestion({ question: q, feeTinybars: PRICE, houseCut: HOUSE_CUT, adapters: OPEN_ADAPTERS, writer: groqWriter(process.env.GROQ_API_KEY ?? "") });
+  registerMcp(app as never, {
+    preview,
+    allow,
+    terms: () => ({ method: "POST", url: "https://cite-pay.vercel.app/api/ask", body: { question: "string (5-300 chars)" }, x402: { scheme: "exact", network: NETWORK, asset: "HBAR (0.0.0)", amountTinybars: PRICE.toString(), payTo: hedera?.accountId ?? null, facilitator: FACILITATOR }, split: `${Math.round((1 - HOUSE_CUT) * 100)}% to the sources by credit, in one Hedera transfer`, ens: "citepay.eth", erc8004: "eip155:296 IdentityRegistry 0x8004A818BFB912233c491871b3d84c89A494BD9e #416" }),
+  });
+  app.post("/api/preview", async (c) => {
+    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    if (!allow(ip)) return c.json({ error: "preview limit reached, try again in an hour" }, 429);
     const body = (await c.req.json().catch(() => null)) as { question?: unknown } | null;
     const q = typeof body?.question === "string" ? body.question.trim() : "";
     if (q.length < 5 || q.length > 300) return c.json({ error: "question must be 5–300 characters" }, 400);
     if (!process.env.GROQ_API_KEY) return c.json({ error: "writer not configured" }, 503);
     // Preview never pays outside sources for reads either: open sources only.
-    const r = await answerQuestion({ question: q, feeTinybars: PRICE, houseCut: HOUSE_CUT, adapters: OPEN_ADAPTERS, writer: groqWriter(process.env.GROQ_API_KEY) });
+    const r = await preview(q);
     return c.json({ ...r, preview: true });
   });
 

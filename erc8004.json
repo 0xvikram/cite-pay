@@ -1,0 +1,10 @@
+{
+  "chain": "eip155:296",
+  "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "registry7930": "0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e",
+  "agentId": "416",
+  "owner": "0xE72c52DE02Fb5161134437809BB970d25b601a16",
+  "agentURI": "https://cite-pay.vercel.app/.well-known/agent-registration.json",
+  "tx": "0x7fae9f4e7d15f6873fbec876a0885b3b34bb2179ad5d90ed6711b890bc9125cc",
+  "hashscan": "https://hashscan.io/testnet/transaction/0x7fae9f4e7d15f6873fbec876a0885b3b34bb2179ad5d90ed6711b890bc9125cc"
+}

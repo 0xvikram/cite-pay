@@ -2,6 +2,34 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "",
   "outputDirectory": "web",
-  "functions": { "api/index.ts": { "maxDuration": 300 } },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api" }]
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/.well-known/agent-registration.json",
+      "destination": "/agent-registration.json"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(agent-registration.json|.well-known/agent-registration.json)",
+      "headers": [
+        {
+          "key": "access-control-allow-origin",
+          "value": "*"
+        },
+        {
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ]
+    }
+  ]
 }

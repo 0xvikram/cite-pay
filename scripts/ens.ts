@@ -177,6 +177,30 @@ async function proof(label: string) {
   for (const k of [KEY.price, KEY.payto, KEY.spec, KEY.url]) console.log(`  set ${k.padEnd(10)} -> ${await tryAs(k)}`);
 }
 
+// ENSIP-25 (link to the ERC-8004 entry) + ENSIP-26 (agent context and endpoints) on <root>.
+async function agentRecords() {
+  const st = load();
+  const reg = JSON.parse(readFileSync(new URL("../erc8004.json", import.meta.url), "utf8")) as { registry7930: string; agentId: string };
+  const base = "https://cite-pay.vercel.app";
+  const context = [
+    "Cite & Pay answers questions and pays the sources each answer actually used.",
+    `Paid answers: POST ${base}/api/ask with x402 (exact, hedera:testnet, 0.5 HBAR, pay-to ${process.env.HEDERA_ACCOUNT_ID}). 60% of the fee is split by credit and paid to the sources in one Hedera transfer; one line per answer on HCS topic ${process.env.HCS_TOPIC_ID}.`,
+    "Free previews and receipts: the MCP endpoint in agent-endpoint[mcp].",
+    `Sources: names under ${SOURCES_NAME}; each source's own key sets its cite.price.`,
+    `Registered agent: ERC-8004 #${reg.agentId} on Hedera testnet (agent-registration record).`,
+  ].join("\n");
+  await send("agent records (ENSIP-25/26)", {
+    address: st.resolver, abi: resAbi, functionName: "multicall",
+    args: [setTexts(st.resolver, ENS_ROOT, {
+      [`agent-registration[${reg.registry7930}][${reg.agentId}]`]: "1",
+      "agent-context": context,
+      "agent-endpoint[mcp]": `${base}/api/mcp`,
+      "agent-endpoint[web]": `${base}/`,
+      "agent-endpoint[x402]": `${base}/api/ask`,
+    })],
+  }, st);
+}
+
 async function status() {
   const reg = await findRegistry(pub, SOURCES_NAME);
   console.log(`${SOURCES_NAME} registry: ${reg}`);
@@ -184,7 +208,7 @@ async function status() {
 }
 
 const [cmd, a, b] = process.argv.slice(2);
-const run = { setup: () => setup(a ? Number(a) : 28), add: () => add(a, b), prune: () => prune(a, b ?? "pruned"), idle: () => idle(a?.startsWith("http") ? a : undefined, process.argv.includes("--yes")), proof: () => proof(a), status }[cmd as string];
+const run = { setup: () => setup(a ? Number(a) : 28), add: () => add(a, b), prune: () => prune(a, b ?? "pruned"), idle: () => idle(a?.startsWith("http") ? a : undefined, process.argv.includes("--yes")), proof: () => proof(a), status, "agent-records": agentRecords }[cmd as string];
 if (!run) {
   console.log("usage: setup [days] | add <label> <id> | prune <label> <why> | idle [base] [--yes] | proof <label> | status");
   process.exit(1);

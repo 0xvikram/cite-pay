@@ -1,0 +1,19 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Cite & Pay",
+  "description": "An answer agent that pays the sources it actually used. Ask over x402 (0.5 HBAR on Hedera testnet); every sentence is checked against its sources and 60% of the fee is split by credit and paid to them in one Hedera transfer. Sources are listed on ENS under sources.citepay.eth. Free previews via MCP.",
+  "image": "https://cite-pay.vercel.app/icon.svg",
+  "services": [
+    { "name": "web", "endpoint": "https://cite-pay.vercel.app/" },
+    { "name": "MCP", "endpoint": "https://cite-pay.vercel.app/api/mcp", "version": "2025-06-18" },
+    { "name": "x402", "endpoint": "https://cite-pay.vercel.app/api/ask", "version": "2" },
+    { "name": "ENS", "endpoint": "citepay.eth", "version": "v1" },
+    { "name": "agentWallet", "endpoint": "eip155:296:0xE72c52DE02Fb5161134437809BB970d25b601a16" }
+  ],
+  "x402Support": true,
+  "active": true,
+  "registrations": [
+    { "agentId": 416, "agentRegistry": "eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e" }
+  ],
+  "supportedTrust": []
+}

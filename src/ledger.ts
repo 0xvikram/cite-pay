@@ -1,0 +1,76 @@
+// The books, rebuilt only from public data: every line comes from the HCS topic, and every payment
+// and payout on it is checked against the Hedera mirror node. Nothing here reads our own database,
+// so anyone can rerun it. Labels: outside (a payer we don't control), related (our own wallets,
+// incl. the demo wallet; never revenue). Conservative: related answers' costs still count.
+const MIRROR = process.env.MIRROR_URL ?? "https://testnet.mirrornode.hedera.com";
+
+interface Entry { v: number; receipt: string; in: { from: string | null; tinybars: string; tx: string | null }; out: { to: string; name: string; tinybars: string }[]; held: { name: string; tinybars: string }[]; costs: { reads: string; inferenceUsd: number }; payoutTx: string | null }
+interface Transfer { account: string; amount: number }
+export interface LedgerLine { seq: number; at: string; receipt: string; kind: "REV" | "REV-RELATED" | "COST-SOURCES" | "COST-READS" | "COST-INFERENCE" | "HELD"; tinybars?: string; usd?: number; counterparty: string; label: "outside" | "related" | "source" | "input"; tx: string | null; verified: boolean | null }
+
+const mirrorId = (tx: string) => tx.replace("@", "-").replace(/\.(\d+)$/, "-$1");
+const getTx = async (tx: string): Promise<{ result: string; transfers: Transfer[] } | null> => {
+  const r = await fetch(`${MIRROR}/api/v1/transactions/${mirrorId(tx)}`);
+  if (!r.ok) return null;
+  const t = ((await r.json()) as { transactions?: { result: string; transfers: Transfer[] }[] }).transactions?.[0];
+  return t ?? null;
+};
+
+let cache: { at: number; body: unknown } | null = null;
+
+export const ledger = async (topic: string, self: string, related: string[]) => {
+  if (cache && Date.now() - cache.at < 60_000) return cache.body;
+  const msgs: { sequence_number: number; consensus_timestamp: string; message: string; chunk_info?: { total: number } }[] = [];
+  let next: string | null = `/api/v1/topics/${topic}/messages?limit=100&order=asc`;
+  while (next && msgs.length < 1000) {
+    const page = (await (await fetch(MIRROR + next)).json()) as { messages: typeof msgs; links?: { next: string | null } };
+    msgs.push(...page.messages);
+    next = page.links?.next ?? null;
+  }
+  const lines: LedgerLine[] = [];
+  const isRelated = (a: string | null) => !!a && (a === self || related.includes(a));
+  for (const m of msgs) {
+    if ((m.chunk_info?.total ?? 1) > 1) continue;
+    let e: Entry;
+    try {
+      e = JSON.parse(Buffer.from(m.message, "base64").toString("utf8"));
+    } catch {
+      continue;
+    }
+    if (e.v !== 1 || !e.receipt) continue;
+    const at = new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString();
+    const [pay, out] = await Promise.all([e.in.tx ? getTx(e.in.tx) : null, e.payoutTx ? getTx(e.payoutTx) : null]);
+    // The payment must have credited the agent with the fee; the payout must have paid each source exactly.
+    const payOk = !!pay && pay.result === "SUCCESS" && pay.transfers.some((t) => t.account === self && BigInt(t.amount) === BigInt(e.in.tinybars));
+    const outOk = e.out.length === 0 ? null : !!out && out.result === "SUCCESS" && e.out.every((o) => out.transfers.some((t) => t.account === o.to && BigInt(t.amount) === BigInt(o.tinybars)));
+    const rel = isRelated(e.in.from);
+    lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: rel ? "REV-RELATED" : "REV", tinybars: e.in.tinybars, counterparty: e.in.from ?? "unknown", label: rel ? "related" : "outside", tx: e.in.tx, verified: payOk });
+    const toSources = e.out.reduce((a, o) => a + BigInt(o.tinybars), 0n);
+    if (toSources > 0n) lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "COST-SOURCES", tinybars: toSources.toString(), counterparty: e.out.map((o) => `${o.name} (${o.to})`).join(", "), label: "source", tx: e.payoutTx, verified: outOk });
+    const held = e.held.reduce((a, h) => a + BigInt(h.tinybars), 0n);
+    if (held > 0n) lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "HELD", tinybars: held.toString(), counterparty: e.held.map((h) => h.name).join(", "), label: "source", tx: null, verified: null });
+    if (BigInt(e.costs.reads) > 0n) lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "COST-READS", tinybars: e.costs.reads, counterparty: "x402 sources", label: "input", tx: null, verified: null });
+    lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "COST-INFERENCE", usd: e.costs.inferenceUsd, counterparty: "Groq", label: "input", tx: null, verified: null });
+  }
+  const sum = (k: LedgerLine["kind"]) => lines.filter((l) => l.kind === k).reduce((a, l) => a + BigInt(l.tinybars ?? "0"), 0n);
+  const checked = lines.filter((l) => l.verified !== null);
+  const revenue = sum("REV");
+  const body = {
+    source: `HCS topic ${topic}, every payment and payout checked against ${MIRROR}`,
+    answers: lines.filter((l) => l.kind === "REV" || l.kind === "REV-RELATED").length,
+    outsidePayers: new Set(lines.filter((l) => l.kind === "REV").map((l) => l.counterparty)).size,
+    totals: {
+      outsideRevenueTinybars: revenue.toString(),
+      relatedPaymentsTinybars: sum("REV-RELATED").toString(),
+      paidToSourcesTinybars: sum("COST-SOURCES").toString(),
+      heldForSourcesTinybars: sum("HELD").toString(),
+      readFeesTinybars: sum("COST-READS").toString(),
+      inferenceUsd: Number(lines.reduce((a, l) => a + (l.usd ?? 0), 0).toFixed(6)),
+      profitTinybars: (revenue - sum("COST-SOURCES") - sum("HELD") - sum("COST-READS")).toString(),
+    },
+    reconciled: `${checked.filter((l) => l.verified).length}/${checked.length} on-chain transfers match the ledger`,
+    lines,
+  };
+  cache = { at: Date.now(), body };
+  return body;
+};

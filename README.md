@@ -80,6 +80,20 @@ Every paid source is a name under **`sources.citepay.eth`** on Sepolia, for exam
 
 All addresses and transactions: [`ens.json`](ens.json). `npm run ens status` prints what the agent reads right now.
 
+## Identity, discovery and tools
+
+| What | Where |
+|---|---|
+| **ERC-8004 agent #416** on Hedera testnet, owned by the agent's own account | IdentityRegistry `0x8004A818BFB912233c491871b3d84c89A494BD9e`, [registration tx](https://hashscan.io/testnet/transaction/0x7fae9f4e7d15f6873fbec876a0885b3b34bb2179ad5d90ed6711b890bc9125cc), file at [`/.well-known/agent-registration.json`](https://cite-pay.vercel.app/.well-known/agent-registration.json) |
+| **ENSIP-25** link from `citepay.eth` to that entry | text `agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][416]` = `1` |
+| **ENSIP-26** agent records on `citepay.eth` | `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]`, `agent-endpoint[x402]` ([tx](https://sepolia.etherscan.io/tx/0x6590cde19b2836e297306364f91cad0af118d1ead628a71eec9f0388243deb09)) |
+| **Blocky402 discovery**: listed as `citepay.eth` with input/output schema (x402 bazaar extension) | `https://api.testnet.blocky402.com/discovery/resources` |
+| **MCP** (Streamable HTTP): `preview_answer` (free), `ask_terms`, `get_receipt`, `list_sources` (from ENS) | `https://cite-pay.vercel.app/api/mcp` |
+
+## Books anyone can re-check
+
+`GET /api/ledger` rebuilds the books from public data only: every line comes from the HCS topic, and every payment and payout on it is checked against the Hedera mirror node (amount and account, transfer by transfer). Each revenue line is labelled `outside` or `related`; related payments (our own and demo wallets) are never revenue, but their costs still count, and shares held for unclaimed sources count as owed. At the time of writing: **12/12 on-chain transfers match the ledger, 0 outside payers, so profit is honestly negative.**
+
 ## For agents
 
 ```bash
@@ -91,7 +105,7 @@ curl -i -X POST https://cite-pay.vercel.app/api/ask -H 'content-type: applicatio
 BUYER_ACCOUNT_ID=0.0.xxxx BUYER_PRIVATE_KEY=... npm run ask -- "your question" https://cite-pay.vercel.app
 ```
 
-Other routes: `GET /api/info`, `/api/books`, `/api/receipts`, `/api/receipt/:id`, and `POST /api/preview` (free, rate-limited, no money moves).
+Other routes: `GET /api/ledger`, `/api/info`, `/api/books`, `/api/receipts`, `/api/receipt/:id`, and `POST /api/preview` (free, rate-limited, no money moves).
 
 ## Architecture
 
