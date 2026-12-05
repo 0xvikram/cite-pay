@@ -67,6 +67,12 @@ export const x402Source = (spec: X402SourceSpec): SourceAdapter => ({
       const req = decodePaymentRequiredHeader(challenge);
       const offer = req.accepts.find((a) => String(a.network).startsWith("hedera"));
       if (!offer || BigInt(offer.amount) > MAX_READ) return [{ source: spec.info, text: "", readCostTinybars: 0n, error: "over read cap" }];
+      // The source's ENS records are its promise: never pay more than its listed price, and
+      // never pay anyone but its listed account.
+      if (spec.info.readPriceTinybars !== undefined && BigInt(offer.amount) > spec.info.readPriceTinybars)
+        return [{ source: spec.info, text: "", readCostTinybars: 0n, error: "asked more than its listed price" }];
+      if (spec.info.payTo && offer.payTo !== spec.info.payTo)
+        return [{ source: spec.info, text: "", readCostTinybars: 0n, error: "payment address differs from its listed account" }];
       const payload = await client.createPaymentPayload(req);
       res = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), "payment-signature": encodePaymentSignatureHeader(payload) }, signal: AbortSignal.timeout(30_000) });
       const s = res.headers.get("payment-response");

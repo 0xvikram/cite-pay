@@ -14,7 +14,8 @@
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "topic": "tsx scripts/topic.ts",
-    "ask": "tsx scripts/ask.ts"
+    "ask": "tsx scripts/ask.ts",
+    "ens": "tsx scripts/ens.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",
