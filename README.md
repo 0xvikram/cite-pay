@@ -4,6 +4,8 @@
 
 > Today AI pays for clicks. We pay for credit.
 
+Most paying agents pay for every input they buy. Cite & Pay pays only for what the answer **actually used**: every sentence is checked against the source it cites, and a source that was read but not used gets 0, with the reason on the receipt.
+
 Live: **https://cite-pay.vercel.app** · Agent account [`0.0.11333369`](https://hashscan.io/testnet/account/0.0.11333369) · Ledger topic [`0.0.11741738`](https://hashscan.io/testnet/topic/0.0.11741738) · Hedera testnet
 
 Built for ETHGlobal Agentic Markets (Dec 2026). Prizes: Hedera **Most Profitable Agent**, ENS **Best Integration of AI Agents with ENSv2**.
@@ -16,7 +18,7 @@ AI answer engines are built on other people's work and pay them nothing, or pay 
 
 ## What it does
 
-1. An asker (a person or an agent) POSTs a question to `/api/ask` and pays **0.5 ℏ over x402** (Blocky402 facilitator).
+1. An asker (a person or an agent) POSTs a question to `/api/ask` and pays **0.5 ℏ over x402** (Blocky402 facilitator), or to `/api/quick` for **0.1 ℏ**: the same checks and split, written by a smaller model (`openai/gpt-oss-20b`), priced near what other agents on the network charge.
 2. The agent reads every source in parallel: news publishers, price feeds, and **other teams' agents that sell facts over x402** (it pays their read fee from its own account).
 3. The writer model answers in short sentences, each naming its sources.
 4. **Every sentence is checked against what each source actually said.** A sentence is credited only when its sources back at least half of it and contain every number it states. A fact cited to the wrong source is re-credited to the right one. Sources that were read but not used get **0, with a reason**.
@@ -39,6 +41,15 @@ Per answer, fee **F = 0.5 ℏ**:
 | **Margin** | **~0.18 ℏ per answer** | before hosting (Vercel free tier, Redis free tier) |
 
 **Honest books.** `/api/books` counts every cost, but revenue only from outside payers. Payments from the agent's own or related wallets (`RELATED_ACCOUNTS`, including our demo wallet) are listed separately and never counted as revenue, so the books can only look worse than reality, never better. As of writing, every paid answer came from our demo wallet, so the books honestly show **0 outside revenue and a small loss**.
+
+**Live unit economics** (from `/api/ledger`, inference converted at Hedera's own published exchange rate):
+
+| Price | Answers so far | Margin per outside answer |
+|---|---|---|
+| 0.5 ℏ (`/api/ask`) | 7 | **+0.18 ℏ** |
+| 0.1 ℏ (`/api/quick`) | 1 | **+0.035 ℏ** |
+
+Every answer so far was paid by our own demo wallet, so none of it counts as revenue, while all its costs do. The ledger reports the gap honestly: **13 outside answers at 0.5 ℏ** cover everything spent so far.
 
 ## Proof (Hedera testnet)
 
@@ -86,13 +97,16 @@ All addresses and transactions: [`ens.json`](ens.json). `npm run ens status` pri
 |---|---|
 | **ERC-8004 agent #416** on Hedera testnet, owned by the agent's own account | IdentityRegistry `0x8004A818BFB912233c491871b3d84c89A494BD9e`, [registration tx](https://hashscan.io/testnet/transaction/0x7fae9f4e7d15f6873fbec876a0885b3b34bb2179ad5d90ed6711b890bc9125cc), file at [`/.well-known/agent-registration.json`](https://cite-pay.vercel.app/.well-known/agent-registration.json) |
 | **ENSIP-25** link from `citepay.eth` to that entry | text `agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][416]` = `1` |
-| **ENSIP-26** agent records on `citepay.eth` | `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]`, `agent-endpoint[x402]` ([tx](https://sepolia.etherscan.io/tx/0x6590cde19b2836e297306364f91cad0af118d1ead628a71eec9f0388243deb09)) |
+| **ENSIP-26** agent records on `citepay.eth` | `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[web]`, `agent-endpoint[x402]` ([tx](https://sepolia.etherscan.io/tx/0x641b8aa031fbe5bb208a6fb8f6cede01c7255e0a7e5815384dff4b8e455c1cb1)) |
+| **ENSIP-28** the account the agent operates, **with its signed consent** | data `accounts[296]` = the agent's Hedera account `0xE72c…1a16`; `accounts[296][0xe72c…]` = expiry + EIP-712 consent signed by the agent's own key, not the name owner's ([tx](https://sepolia.etherscan.io/tx/0xf5abec07632c92201ec1a7b005a16577b0b480129e43e25096862a89dd66bc6b)); `npx tsx scripts/ens.ts verify-accounts` re-checks it |
+| **ENSIP-31** payment preference | data `payment-preference` = `0x0001000002012800` (ERC-7930: native HBAR on Hedera testnet), same tx |
+| **CoPay** (another team's pooled-purchase marketplace): both tiers listed, so its agents can buy answers and CoPay pays our x402 price | [`cite-pay-api-ask`](https://copay.akuti.xyz/v1/r/cite-pay-api-ask), [`cite-pay-api-quick`](https://copay.akuti.xyz/v1/r/cite-pay-api-quick) |
 | **Blocky402 discovery**: listed as `citepay.eth` with input/output schema (x402 bazaar extension) | `https://api.testnet.blocky402.com/discovery/resources` |
 | **MCP** (Streamable HTTP): `preview_answer` (free), `ask_terms`, `get_receipt`, `list_sources` (from ENS) | `https://cite-pay.vercel.app/api/mcp` |
 
 ## Books anyone can re-check
 
-`GET /api/ledger` rebuilds the books from public data only: every line comes from the HCS topic, and every payment and payout on it is checked against the Hedera mirror node (amount and account, transfer by transfer). Each revenue line is labelled `outside` or `related`; related payments (our own and demo wallets) are never revenue, but their costs still count, and shares held for unclaimed sources count as owed. At the time of writing: **12/12 on-chain transfers match the ledger, 0 outside payers, so profit is honestly negative.**
+`GET /api/ledger` rebuilds the books from public data only: every line comes from the HCS topic, and every payment and payout on it is checked against the Hedera mirror node (amount and account, transfer by transfer). Each revenue line is labelled `outside` or `related`; related payments (our own and demo wallets) are never revenue, but their costs still count, and shares held for unclaimed sources count as owed. It also reports unit economics per price, the number of outside answers needed to break even, and what the agent has paid **other teams' agents** (0.79 ℏ in credit payouts to Oracle7 so far, plus its read fees). At the time of writing: **13/13 on-chain transfers match the ledger, 0 outside payers, so profit is honestly negative.**
 
 ## For agents
 
@@ -100,6 +114,8 @@ All addresses and transactions: [`ens.json`](ens.json). `npm run ens status` pri
 curl -i -X POST https://cite-pay.vercel.app/api/ask -H 'content-type: application/json' \
   -d '{"question":"What is HBAR trading at and why?"}'
 # 402 Payment Required, header payment-required: scheme exact, network hedera:testnet, amount 50000000, payTo 0.0.11333369
+
+# Cheaper: POST /api/quick (amount 10000000 = 0.1 ℏ)
 
 # Or pay from your own Hedera testnet account with this repo:
 BUYER_ACCOUNT_ID=0.0.xxxx BUYER_PRIVATE_KEY=... npm run ask -- "your question" https://cite-pay.vercel.app
@@ -123,7 +139,9 @@ asker ──x402 (Blocky402)──▶ /api/ask ─┬─ sources (open feeds + o
 | `src/split.ts` | fee to integer tinybars, rounding dust to the agent |
 | `src/pipeline.ts` | gather → write → attribute → split → pay → log |
 | `src/sources/` | open sources (news, prices, encyclopedia), x402 sources, ENS-backed registry |
-| `src/ens.ts`, `scripts/ens.ts` | ENSv2 registry reading; setup, add, prune, proof |
+| `src/ens.ts`, `scripts/ens.ts` | ENSv2 registry reading; setup, add, prune, proof, agent records (ENSIP-25/26/28/31) |
+| `src/ledger.ts` | `/api/ledger`: books rebuilt from HCS + mirror node, unit economics |
+| `src/server/mcp.ts` | MCP endpoint |
 | `src/hedera/` | payout transfer and HCS logging |
 | `src/server/app.ts` | Hono app, x402 middleware, settlement-gated payout, books |
 | `web/` | the site |

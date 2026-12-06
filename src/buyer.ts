@@ -11,8 +11,8 @@ export const buyerClient = (accountId: string, rawKey: string, keyType = "ecdsa"
   return new x402Client().register("hedera:*", new ExactHederaScheme(createClientHederaSigner(accountId, key, { network: "hedera:testnet" })));
 };
 
-export const paidAsk = async (base: string, question: string, client: x402Client) => {
-  const url = `${base}/api/ask`;
+export const paidAsk = async (base: string, question: string, client: x402Client, path = "/api/ask") => {
+  const url = `${base}${path}`;
   const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question }) };
   const first = await fetch(url, init);
   if (first.status !== 402) throw new Error(`expected 402, got ${first.status}: ${(await first.text()).slice(0, 200)}`);

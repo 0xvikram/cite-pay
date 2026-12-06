@@ -29,6 +29,10 @@ import { registerMcp } from "./mcp.ts";
 import { ledger } from "../ledger.ts";
 
 const PRICE = BigInt(process.env.ASK_PRICE_TINYBARS ?? "50000000"); // 0.5 HBAR
+// Quick tier: same source checks and the same split, written by a smaller model, priced near
+// what other agents on the network charge so budget-capped buyer agents can afford it.
+const QUICK_PRICE = BigInt(process.env.QUICK_PRICE_TINYBARS ?? "10000000"); // 0.1 HBAR
+const QUICK_MODEL = process.env.GROQ_QUICK_MODEL ?? "openai/gpt-oss-20b";
 const HOUSE_CUT = Number(process.env.HOUSE_CUT ?? 0.4);
 const FACILITATOR = process.env.FACILITATOR_URL ?? "https://api.testnet.blocky402.com";
 const NETWORK = (process.env.X402_NETWORK ?? "hedera:testnet") as Network;
@@ -77,6 +81,7 @@ export const createApp = () => {
       name: "Cite & Pay",
       what: "Ask a question. The answer pays the sources it actually used, in one Hedera transfer.",
       ask: { method: "POST", path: "/api/ask", body: { question: "string" }, priceTinybars: PRICE.toString(), network: NETWORK, payTo: hedera?.accountId ?? null },
+      quick: { method: "POST", path: "/api/quick", body: { question: "string" }, priceTinybars: QUICK_PRICE.toString(), model: QUICK_MODEL, network: NETWORK, payTo: hedera?.accountId ?? null },
       houseCut: HOUSE_CUT,
       account: hedera?.accountId ?? null,
       topic: hedera?.topicId ?? null,
@@ -111,7 +116,7 @@ export const createApp = () => {
   registerMcp(app as never, {
     preview,
     allow,
-    terms: () => ({ method: "POST", url: "https://cite-pay.vercel.app/api/ask", body: { question: "string (5-300 chars)" }, x402: { scheme: "exact", network: NETWORK, asset: "HBAR (0.0.0)", amountTinybars: PRICE.toString(), payTo: hedera?.accountId ?? null, facilitator: FACILITATOR }, split: `${Math.round((1 - HOUSE_CUT) * 100)}% to the sources by credit, in one Hedera transfer`, ens: "citepay.eth", erc8004: "eip155:296 IdentityRegistry 0x8004A818BFB912233c491871b3d84c89A494BD9e #416" }),
+    terms: () => ({ method: "POST", url: "https://cite-pay.vercel.app/api/ask", body: { question: "string (5-300 chars)" }, x402: { scheme: "exact", network: NETWORK, asset: "HBAR (0.0.0)", amountTinybars: PRICE.toString(), payTo: hedera?.accountId ?? null, facilitator: FACILITATOR }, quick: { method: "POST", url: "https://cite-pay.vercel.app/api/quick", amountTinybars: QUICK_PRICE.toString(), note: "same checks and split, smaller model" }, split: `${Math.round((1 - HOUSE_CUT) * 100)}% to the sources by credit, in one Hedera transfer`, ens: "citepay.eth", erc8004: "eip155:296 IdentityRegistry 0x8004A818BFB912233c491871b3d84c89A494BD9e #416" }),
   });
   app.post("/api/preview", async (c) => {
     const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
@@ -132,43 +137,43 @@ export const createApp = () => {
     if (!token || c.req.header("x-demo-token") !== token) return c.json({ error: "demo wallet is locked" }, 403);
     const id = process.env.BUYER_ACCOUNT_ID, key = process.env.BUYER_PRIVATE_KEY;
     if (!id || !key) return c.json({ error: "demo wallet not configured" }, 503);
-    const { question } = (await c.req.json()) as { question: string };
+    const { question, tier } = (await c.req.json()) as { question: string; tier?: string };
     const origin = new URL(c.req.url).origin;
-    const { receipt } = await paidAsk(origin, question, buyerClient(id, key));
+    const { receipt } = await paidAsk(origin, question, buyerClient(id, key), tier === "quick" ? "/api/quick" : "/api/ask");
     return c.json(receipt);
   });
 
-  // Validate before asking anyone to pay.
-  app.use("/api/ask", async (c, next) => {
-    if (c.req.method !== "POST") return next();
-    const body = (await c.req.raw.clone().json().catch(() => null)) as { question?: unknown } | null;
-    const q = typeof body?.question === "string" ? body.question.trim() : "";
-    if (q.length < 5 || q.length > 300) return c.json({ error: "question must be 5–300 characters" }, 400);
-    if (!process.env.GROQ_API_KEY) return c.json({ error: "writer not configured" }, 503);
-    await next();
-  });
+  for (const path of ["/api/ask", "/api/quick"]) {
+    // Validate before asking anyone to pay.
+    app.use(path, async (c, next) => {
+      if (c.req.method !== "POST") return next();
+      const body = (await c.req.raw.clone().json().catch(() => null)) as { question?: unknown } | null;
+      const q = typeof body?.question === "string" ? body.question.trim() : "";
+      if (q.length < 5 || q.length > 300) return c.json({ error: "question must be 5–300 characters" }, 400);
+      if (!process.env.GROQ_API_KEY) return c.json({ error: "writer not configured" }, 503);
+      await next();
+    });
 
-  // Runs around the paywall: after the asker's payment settles, pay the sources and book it.
-  app.use("/api/ask", async (c, next) => {
-    await next();
-    const pending = c.get("pending");
-    if (!pending || c.res.status !== 200) return;
-    const settled = settlementOf(c.res.headers.get("payment-response"));
-    if (!settled.success) return; // asker's payment did not settle: nobody is paid, nothing booked
-    pending.paymentTx = settled.transaction;
-    pending.payer = pending.payer ?? settled.payer;
-    const final = payer ? await settleSources(pending, payer) : pending;
-    await saveReceipt(final);
-    const headers = new Headers(c.res.headers);
-    headers.set("content-type", "application/json");
-    c.res = new Response(JSON.stringify(final), { status: 200, headers });
-  });
+    // Runs around the paywall: after the asker's payment settles, pay the sources and book it.
+    app.use(path, async (c, next) => {
+      await next();
+      const pending = c.get("pending");
+      if (!pending || c.res.status !== 200) return;
+      const settled = settlementOf(c.res.headers.get("payment-response"));
+      if (!settled.success) return; // asker's payment did not settle: nobody is paid, nothing booked
+      pending.paymentTx = settled.transaction;
+      pending.payer = pending.payer ?? settled.payer;
+      const final = payer ? await settleSources(pending, payer) : pending;
+      await saveReceipt(final);
+      const headers = new Headers(c.res.headers);
+      headers.set("content-type", "application/json");
+      c.res = new Response(JSON.stringify(final), { status: 200, headers });
+    });
+  }
 
   if (hedera) {
     const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: FACILITATOR })).register("hedera:*", new ExactHederaScheme()).registerExtension(bazaarResourceServerExtension);
-    app.use(
-      "/api/ask",
-      paymentMiddleware(
+    const paywall = paymentMiddleware(
         {
           "POST /api/ask": {
             description: "citepay.eth: cited answer to a question about crypto markets and news, every sentence checked against its source; the same question returns the same shareable answer. The fee pays the sources used, in one Hedera transfer",
@@ -191,26 +196,50 @@ export const createApp = () => {
             }),
             accepts: { scheme: "exact", network: NETWORK, payTo: hedera.accountId, price: { amount: PRICE.toString(), asset: "0.0.0" }, maxTimeoutSeconds: 180 },
           },
+          "POST /api/quick": {
+            description: "citepay.eth quick: cited answer (smaller model) to a question about crypto markets and news, every sentence checked against its source; the same question returns the same shareable answer. The fee pays the sources used, in one Hedera transfer",
+            serviceName: "citepay.eth",
+            tags: ["answers", "citations", "research", "news", "attribution", "ens"],
+            mimeType: "application/json",
+            extensions: declareDiscoveryExtension({
+              bodyType: "json",
+              input: { question: "What is HBAR trading at and why?" },
+              inputSchema: { properties: { question: { type: "string", minLength: 3, maxLength: 300 } }, required: ["question"] },
+              output: {
+                example: {
+                  id: "fab2fd7c612a",
+                  answer: [{ text: "Bitcoin is trading at $43,384.23 per BTC.", cites: ["oracle7.sources.citepay.eth"] }],
+                  shares: { "oracle7.sources.citepay.eth": 1 },
+                  payouts: [{ label: "Oracle7", account: "0.0.11716440", tinybars: "30000000" }],
+                  payoutTx: "0.0.11333369@1796501505.459808873",
+                },
+              },
+            }),
+            accepts: { scheme: "exact", network: NETWORK, payTo: hedera.accountId, price: { amount: QUICK_PRICE.toString(), asset: "0.0.0" }, maxTimeoutSeconds: 180 },
+          },
         },
         server,
-      ),
-    );
+      );
+    app.use("/api/ask", paywall);
+    app.use("/api/quick", paywall);
   }
 
-  app.post("/api/ask", async (c: Context<Vars>) => {
+  const paidAnswer = (price: bigint, model?: string) => async (c: Context<Vars>) => {
     const { question } = (await c.req.json()) as { question: string };
     const receipt = await answerQuestion({
       question,
-      feeTinybars: PRICE,
+      feeTinybars: price,
       houseCut: HOUSE_CUT,
       adapters: [...(await registeredAdapters()), ...OPEN_ADAPTERS],
-      writer: groqWriter(process.env.GROQ_API_KEY!),
+      writer: groqWriter(process.env.GROQ_API_KEY!, model),
       asker: { account: payerOf(c.req.header("payment-signature")) },
       // no payer here: sources are paid only after the asker's payment settles (see above)
     });
     c.set("pending", receipt);
     return c.json(receipt);
-  });
+  };
+  app.post("/api/ask", paidAnswer(PRICE));
+  app.post("/api/quick", paidAnswer(QUICK_PRICE, QUICK_MODEL));
 
   return app;
 };

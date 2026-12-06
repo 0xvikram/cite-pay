@@ -11,7 +11,8 @@
 //   npx tsx scripts/ens.ts status              what the agent reads from ENS right now
 import "dotenv/config";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { createWalletClient, encodeFunctionData, erc20Abi, http, keccak256, toHex, type Address, type Hex } from "viem";
+import { createWalletClient, decodeAbiParameters, encodeAbiParameters, encodeFunctionData, erc20Abi, getAddress, http, keccak256, namehash, parseAbi, toHex, verifyTypedData, type Address, type Hex } from "viem";
+import { PrivateKey } from "@hashgraph/sdk";
 import { sepolia } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { ALL_ROLES, ENS_ROOT, KEY, NET, SOURCES_NAME, ZERO, dnsEncode, factoryAbi, findRegistry, labelId, publicClient, readEnsSources, regAbi, registrarAbi, resAbi, text } from "../src/ens.ts";
@@ -185,7 +186,8 @@ async function agentRecords() {
   const context = [
     "Cite & Pay answers questions and pays the sources each answer actually used.",
     `Paid answers: POST ${base}/api/ask with x402 (exact, hedera:testnet, 0.5 HBAR, pay-to ${process.env.HEDERA_ACCOUNT_ID}). 60% of the fee is split by credit and paid to the sources in one Hedera transfer; one line per answer on HCS topic ${process.env.HCS_TOPIC_ID}.`,
-    "Free previews and receipts: the MCP endpoint in agent-endpoint[mcp].",
+    `Quick answers: POST ${base}/api/quick, 0.1 HBAR, same checks and split, smaller model.`,
+    "Free previews and receipts: the MCP endpoint in agent-endpoint[mcp]. Operated account and payment preference: ENSIP-28/31 data records.",
     `Sources: names under ${SOURCES_NAME}; each source's own key sets its cite.price.`,
     `Registered agent: ERC-8004 #${reg.agentId} on Hedera testnet (agent-registration record).`,
   ].join("\n");
@@ -208,7 +210,45 @@ async function status() {
 }
 
 const [cmd, a, b] = process.argv.slice(2);
-const run = { setup: () => setup(a ? Number(a) : 28), add: () => add(a, b), prune: () => prune(a, b ?? "pruned"), idle: () => idle(a?.startsWith("http") ? a : undefined, process.argv.includes("--yes")), proof: () => proof(a), status, "agent-records": agentRecords }[cmd as string];
+// ENSIP-28 (accounts the name operates, each with its signed consent) and ENSIP-31 (payment
+// preference). The agent's Hedera ECDSA key signs the consent, so the listing is two-sided: the
+// name owner wrote it, the agent's own account agreed to it. Reads it back and verifies it.
+const HEDERA_TESTNET = 296n;
+const consentTypes = { Consent: [{ name: "node", type: "bytes32" }, { name: "accountChainId", type: "uint256" }, { name: "account", type: "address" }, { name: "expiresAt", type: "uint256" }] } as const;
+const dataAbi = parseAbi(["function data(bytes32 node, string key) view returns (bytes)"]);
+async function readData(resolver: Address, name: string, key: string) {
+  const out = await pub.readContract({ address: resolver, abi: resAbi, functionName: "resolve", args: [dnsEncode(name), encodeFunctionData({ abi: dataAbi, functionName: "data", args: [namehash(name), key] })] });
+  return decodeAbiParameters([{ type: "bytes" }], out)[0];
+}
+async function agentAccounts() {
+  const st = load();
+  const agent = privateKeyToAccount(`0x${PrivateKey.fromStringECDSA(process.env.HEDERA_PRIVATE_KEY!).toStringRaw()}` as Hex);
+  const node = namehash(ENS_ROOT);
+  const expiresAt = BigInt(Math.floor(Date.now() / 1000)) + 365n * DAY;
+  const signature = await agent.signTypedData({ domain: { name: "ENS Name Owned Accounts", version: "1", chainId: sepolia.id }, types: consentTypes, primaryType: "Consent", message: { node, accountChainId: HEDERA_TESTNET, account: agent.address, expiresAt } });
+  // ERC-7930 chain identifier for Hedera testnet with no address = its native asset, HBAR.
+  const hbarOnHederaTestnet = "0x0001000002012800" as Hex;
+  const kv: Record<string, Hex> = {
+    [`accounts[${HEDERA_TESTNET}]`]: encodeAbiParameters([{ type: "address" }], [agent.address]),
+    "accounts-chains": encodeAbiParameters([{ type: "uint256" }], [HEDERA_TESTNET]),
+    [`accounts[${HEDERA_TESTNET}][${agent.address.toLowerCase()}]`]: encodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], [expiresAt, signature]),
+    "payment-preference": hbarOnHederaTestnet,
+  };
+  await send("agent accounts + payment preference (ENSIP-28/31)", { address: st.resolver, abi: resAbi, functionName: "multicall", args: [Object.entries(kv).map(([k, v]) => encodeFunctionData({ abi: resAbi, functionName: "setData", args: [dnsEncode(ENS_ROOT), k, v] }))] }, st);
+  await verifyAccounts();
+}
+async function verifyAccounts() {
+  const st = load();
+  const listed = await readData(st.resolver, ENS_ROOT, `accounts[${HEDERA_TESTNET}]`);
+  for (let i = 2; i < listed.length; i += 64) {
+    const acct = getAddress(`0x${listed.slice(i + 24, i + 64)}`);
+    const [exp, sig] = decodeAbiParameters([{ type: "uint256" }, { type: "bytes" }], await readData(st.resolver, ENS_ROOT, `accounts[${HEDERA_TESTNET}][${acct.toLowerCase()}]`));
+    const ok = await verifyTypedData({ address: acct, domain: { name: "ENS Name Owned Accounts", version: "1", chainId: sepolia.id }, types: consentTypes, primaryType: "Consent", message: { node: namehash(ENS_ROOT), accountChainId: HEDERA_TESTNET, account: acct, expiresAt: exp }, signature: sig });
+    console.log(`accounts[296]: ${acct} consent ${ok ? "VALID" : "INVALID"}, expires ${new Date(Number(exp) * 1000).toISOString().slice(0, 10)}`);
+  }
+  console.log("payment-preference:", await readData(st.resolver, ENS_ROOT, "payment-preference"), "(HBAR on Hedera testnet, ERC-7930)");
+}
+const run = { setup: () => setup(a ? Number(a) : 28), add: () => add(a, b), prune: () => prune(a, b ?? "pruned"), idle: () => idle(a?.startsWith("http") ? a : undefined, process.argv.includes("--yes")), proof: () => proof(a), status, "agent-records": agentRecords, "agent-accounts": agentAccounts, "verify-accounts": verifyAccounts }[cmd as string];
 if (!run) {
   console.log("usage: setup [days] | add <label> <id> | prune <label> <why> | idle [base] [--yes] | proof <label> | status");
   process.exit(1);

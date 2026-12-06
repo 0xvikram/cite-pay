@@ -29,7 +29,8 @@
     "list = oracle7,deepluckdust": "0x06fe755f008fcd0363aa5c1c31dc2df5e7d327f18387413093c50e139cc65f58",
     "clear records of deepluckdust.sources.citepay.eth": "0xeaf37a950946a6f906d02baf64c7b41eeae7f7cef3500995fae07d2a259a6d4f",
     "unregister deepluckdust.sources.citepay.eth": "0xd9ef98327b1d8b41da42b74843535bfec467f8d56f76569667537621f87e0ccf",
-    "agent records (ENSIP-25/26)": "0x6590cde19b2836e297306364f91cad0af118d1ead628a71eec9f0388243deb09"
+    "agent records (ENSIP-25/26)": "0x641b8aa031fbe5bb208a6fb8f6cede01c7255e0a7e5815384dff4b8e455c1cb1",
+    "agent accounts + payment preference (ENSIP-28/31)": "0xf5abec07632c92201ec1a7b005a16577b0b480129e43e25096862a89dd66bc6b"
   },
   "sourcesRegistry": "0x449D955df072c8443647cA6270850baf3CD39Bc5"
 }

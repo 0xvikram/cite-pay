@@ -40,8 +40,9 @@ export const groqWriter = (apiKey: string, model = process.env.GROQ_MODEL ?? "op
     const parsed = parseSentences(j.choices[0]?.message?.content ?? "");
     // Inference is a real input cost on the books, priced at the provider's list rate
     // (USD per million tokens, overridable) even when a free tier absorbs it.
-    const inRate = Number(process.env.WRITER_USD_PER_M_IN ?? 0.15);
-    const outRate = Number(process.env.WRITER_USD_PER_M_OUT ?? 0.6);
+    const small = model.includes("20b");
+    const inRate = Number((small ? process.env.QUICK_USD_PER_M_IN : process.env.WRITER_USD_PER_M_IN) ?? (small ? 0.075 : 0.15));
+    const outRate = Number((small ? process.env.QUICK_USD_PER_M_OUT : process.env.WRITER_USD_PER_M_OUT) ?? (small ? 0.3 : 0.6));
     const u = j.usage ?? { prompt_tokens: 0, completion_tokens: 0 };
     const costUsd = (u.prompt_tokens * inRate + u.completion_tokens * outRate) / 1e6;
     return { sentences: parsed, model, costUsd };

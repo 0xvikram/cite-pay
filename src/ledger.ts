@@ -28,6 +28,8 @@ export const ledger = async (topic: string, self: string, related: string[]) => 
     next = page.links?.next ?? null;
   }
   const lines: LedgerLine[] = [];
+  const perAnswer: { fee: bigint; sources: bigint; held: bigint; reads: bigint; usd: number; related: boolean }[] = [];
+  const toOthers = new Map<string, bigint>();
   const isRelated = (a: string | null) => !!a && (a === self || related.includes(a));
   for (const m of msgs) {
     if ((m.chunk_info?.total ?? 1) > 1) continue;
@@ -50,11 +52,28 @@ export const ledger = async (topic: string, self: string, related: string[]) => 
     const held = e.held.reduce((a, h) => a + BigInt(h.tinybars), 0n);
     if (held > 0n) lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "HELD", tinybars: held.toString(), counterparty: e.held.map((h) => h.name).join(", "), label: "source", tx: null, verified: null });
     if (BigInt(e.costs.reads) > 0n) lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "COST-READS", tinybars: e.costs.reads, counterparty: "x402 sources", label: "input", tx: null, verified: null });
+    perAnswer.push({ fee: BigInt(e.in.tinybars), sources: toSources, held, reads: BigInt(e.costs.reads), usd: e.costs.inferenceUsd, related: rel });
+    for (const o of e.out) if (!isRelated(o.to)) toOthers.set(`${o.name} (${o.to})`, (toOthers.get(`${o.name} (${o.to})`) ?? 0n) + BigInt(o.tinybars));
     lines.push({ seq: m.sequence_number, at, receipt: e.receipt, kind: "COST-INFERENCE", usd: e.costs.inferenceUsd, counterparty: "Groq", label: "input", tx: null, verified: null });
   }
   const sum = (k: LedgerLine["kind"]) => lines.filter((l) => l.kind === k).reduce((a, l) => a + BigInt(l.tinybars ?? "0"), 0n);
   const checked = lines.filter((l) => l.verified !== null);
   const revenue = sum("REV");
+  // Inference is paid in USD; convert it with Hedera's own published exchange rate (mirror node).
+  const rate = (await (await fetch(`${MIRROR}/api/v1/network/exchangerate`)).json().catch(() => null)) as { current_rate?: { cent_equivalent: number; hbar_equivalent: number } } | null;
+  const usdPerHbar = rate?.current_rate ? rate.current_rate.cent_equivalent / rate.current_rate.hbar_equivalent / 100 : null;
+  const usdToTinybars = (usd: number) => (usdPerHbar ? BigInt(Math.round((usd / usdPerHbar) * 1e8)) : 0n);
+  const inferenceTinybars = usdToTinybars(lines.reduce((a, l) => a + (l.usd ?? 0), 0));
+  const profit = revenue - sum("COST-SOURCES") - sum("HELD") - sum("COST-READS") - inferenceTinybars;
+  // Unit economics per price point, from every answer (who paid doesn't change what it cost).
+  const tiers = [...new Set(perAnswer.map((a) => a.fee))].sort((a, b) => (a < b ? 1 : -1)).map((fee) => {
+    const xs = perAnswer.filter((a) => a.fee === fee);
+    const avg = (f: (a: (typeof xs)[number]) => bigint) => xs.reduce((t, a) => t + f(a), 0n) / BigInt(xs.length);
+    const inf = usdToTinybars(xs.reduce((t, a) => t + a.usd, 0) / xs.length);
+    const margin = fee - avg((a) => a.sources) - avg((a) => a.held) - avg((a) => a.reads) - inf;
+    return { feeTinybars: fee.toString(), answers: xs.length, toSourcesTinybars: avg((a) => a.sources).toString(), heldForSourcesTinybars: avg((a) => a.held).toString(), readFeesTinybars: avg((a) => a.reads).toString(), inferenceTinybars: inf.toString(), marginPerOutsideAnswerTinybars: margin.toString() };
+  });
+  const best = tiers.length ? BigInt(tiers[0].marginPerOutsideAnswerTinybars) : 0n;
   const body = {
     source: `HCS topic ${topic}, every payment and payout checked against ${MIRROR}`,
     answers: lines.filter((l) => l.kind === "REV" || l.kind === "REV-RELATED").length,
@@ -66,8 +85,16 @@ export const ledger = async (topic: string, self: string, related: string[]) => 
       heldForSourcesTinybars: sum("HELD").toString(),
       readFeesTinybars: sum("COST-READS").toString(),
       inferenceUsd: Number(lines.reduce((a, l) => a + (l.usd ?? 0), 0).toFixed(6)),
-      profitTinybars: (revenue - sum("COST-SOURCES") - sum("HELD") - sum("COST-READS")).toString(),
+      inferenceTinybars: inferenceTinybars.toString(),
+      profitTinybars: profit.toString(),
     },
+    usdPerHbar,
+    unitEconomics: {
+      note: "Average per answer at each price. Costs are the same whoever pays; only outside payers count as revenue, so each outside answer adds its margin.",
+      tiers,
+      outsideAnswersToBreakEven: profit < 0n && best > 0n ? Number((-profit + best - 1n) / best) : 0,
+    },
+    paidToOtherTeamsAgents: [...toOthers.entries()].map(([to, t]) => ({ to, tinybars: t.toString() })),
     reconciled: `${checked.filter((l) => l.verified).length}/${checked.length} on-chain transfers match the ledger`,
     lines,
   };

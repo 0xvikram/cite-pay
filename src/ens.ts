@@ -46,6 +46,8 @@ export const resAbi = parseAbi([
   "function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)",
   "function setAddress(bytes name, uint256 coinType, bytes addressBytes)",
   "function setText(bytes name, string key, string value)",
+  "function setData(bytes name, string key, bytes value)",
+  "function resolve(bytes name, bytes data) view returns (bytes)",
   "function grantSetterRoles(bytes setter, address account) returns (bool)",
   "function multicall(bytes[] data) returns (bytes[] results)",
 ]);
