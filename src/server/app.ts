@@ -171,7 +171,7 @@ export const createApp = () => {
       paymentMiddleware(
         {
           "POST /api/ask": {
-            description: "citepay.eth: a cited answer to any question; the fee is split by credit and paid to the sources it used, in one Hedera transfer",
+            description: "citepay.eth: cited answer to a question about crypto markets and news, every sentence checked against its source; the same question returns the same shareable answer. The fee pays the sources used, in one Hedera transfer",
             serviceName: "citepay.eth",
             tags: ["answers", "citations", "research", "news", "attribution", "ens"],
             mimeType: "application/json",
